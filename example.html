@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cross-Stitch to Pixel Art Converter</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { display: flex; height: 100vh; background: #1a1a1e; color: #e4e4e7; overflow: hidden; }
+    #sidebar { width: 340px; background: #23232a; border-right: 1px solid #33333f; padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+    #main { flex: 1; display: flex; flex-direction: column; position: relative; background: #121215; }
+    .panel { background: #2c2c35; padding: 12px; border-radius: 8px; font-size: 13px; }
+    .panel h3 { font-size: 14px; margin-bottom: 8px; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.5px; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    input[type="number"] { width: 80px; padding: 4px 6px; background: #1a1a1e; border: 1px solid #444455; color: #fff; border-radius: 4px; }
+    input[type="file"] { font-size: 12px; }
+    button { cursor: pointer; padding: 8px 12px; border-radius: 6px; border: none; font-weight: 600; transition: 0.15s; }
+    .btn-primary { background: #3b82f6; color: white; }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-danger { background: #ef4444; color: white; }
+    .btn-danger:hover { background: #dc2626; }
+    .btn-toggle { background: #3f3f4e; color: #fff; }
+    .btn-toggle.active { background: #10b981; }
+    #canvas-container { flex: 1; overflow: auto; position: relative; cursor: crosshair; }
+    canvas { display: block; image-rendering: pixelated; }
+    .cluster-item { display: flex; align-items: center; justify-content: space-between; padding: 6px; background: #1f1f26; border-radius: 6px; margin-bottom: 6px; }
+    .color-preview { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #555; }
+    .cluster-info { font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+
+  <div id="sidebar">
+    <div class="panel">
+      <h3>1. Image Source</h3>
+      <input type="file" id="fileInput" accept="image/*" />
+    </div>
+
+    <div class="panel">
+      <h3>2. Grid Setup</h3>
+      <div class="row">
+        <label>Cell Width (X px):</label>
+        <input type="number" id="cellW" value="11.35" step="0.05" min="1" />
+      </div>
+      <div class="row">
+        <label>Cell Height (Y px):</label>
+        <input type="number" id="cellH" value="11.35" step="0.05" min="1" />
+      </div>
+      <div class="row">
+        <label>Offset X (px):</label>
+        <input type="number" id="offsetX" value="0" step="0.25" />
+      </div>
+      <div class="row">
+        <label>Offset Y (px):</label>
+        <input type="number" id="offsetY" value="0" step="0.25" />
+      </div>
+      <p style="font-size: 11px; color: #888; margin-top: 6px;">Use <b>Arrow keys</b> to shift grid (Shift + Arrow for micro-tuning).</p>
+    </div>
+
+    <div class="panel">
+      <h3>3. Process</h3>
+      <div class="row">
+        <label>Color Match Tolerance:</label>
+        <input type="number" id="colorTolerance" value="22" step="1" min="1" max="100" />
+      </div>
+      <button class="btn-primary" style="width: 100%; margin-top: 8px;" id="btnProcess">Convert to Pixel Matrix</button>
+    </div>
+
+    <div class="panel" id="toolsPanel" style="display: none;">
+      <h3>4. Tools</h3>
+      <div class="row">
+        <button id="btnEraser" class="btn-toggle" style="width: 100%;">Eraser Tool (Click/Drag)</button>
+      </div>
+      <button class="btn-primary" style="width: 100%; margin-top: 8px; background: #059669;" id="btnExport">Export Pixel Art (PNG)</button>
+    </div>
+
+    <div class="panel" id="palettePanel" style="display: none; max-height: 280px; overflow-y: auto;">
+      <h3>Palette Mapping</h3>
+      <div id="paletteList"></div>
+    </div>
+  </div>
+
+  <div id="main">
+    <div id="canvas-container">
+      <canvas id="mainCanvas"></canvas>
+    </div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById('fileInput');
+    const cellWInput = document.getElementById('cellW');
+    const cellHInput = document.getElementById('cellH');
+    const offsetXInput = document.getElementById('offsetX');
+    const offsetYInput = document.getElementById('offsetY');
+    const colorToleranceInput = document.getElementById('colorTolerance');
+    const btnProcess = document.getElementById('btnProcess');
+    const btnEraser = document.getElementById('btnEraser');
+    const btnExport = document.getElementById('btnExport');
+    const palettePanel = document.getElementById('palettePanel');
+    const toolsPanel = document.getElementById('toolsPanel');
+    const paletteList = document.getElementById('paletteList');
+
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    let img = null;
+    let mode = 'grid'; // 'grid' | 'pixelart'
+    let isEraserActive = false;
+    let isMouseDown = false;
+
+    let gridMatrix = []; // [row][col] = { clusterId, originalRgb, assignedHex, erased: bool }
+    let clusters = [];   // [{ id, count, avgRgb, currentHex }]
+    let numCols = 0;
+    let numRows = 0;
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        img = new Image();
+        img.onload = () => {
+          canvas.width = img.width;
+          canvas.height = img.height;
+          mode = 'grid';
+          toolsPanel.style.display = 'none';
+          palettePanel.style.display = 'none';
+          render();
+        };
+        img.src = evt.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    [cellWInput, cellHInput, offsetXInput, offsetYInput].forEach(inp => {
+      inp.addEventListener('input', () => { if (mode === 'grid') render(); });
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (!img || mode !== 'grid') return;
+      const step = e.shiftKey ? 0.25 : 1.0;
+      let handled = false;
+      if (e.key === 'ArrowLeft')  { offsetXInput.value = (parseFloat(offsetXInput.value) - step).toFixed(2); handled = true; }
+      if (e.key === 'ArrowRight') { offsetXInput.value = (parseFloat(offsetXInput.value) + step).toFixed(2); handled = true; }
+      if (e.key === 'ArrowUp')    { offsetYInput.value = (parseFloat(offsetYInput.value) - step).toFixed(2); handled = true; }
+      if (e.key === 'ArrowDown')  { offsetYInput.value = (parseFloat(offsetYInput.value) + step).toFixed(2); handled = true; }
+      if (handled) { e.preventDefault(); render(); }
+    });
+
+    function render() {
+      if (!img) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (mode === 'grid') {
+        ctx.drawImage(img, 0, 0);
+
+        const w = parseFloat(cellWInput.value);
+        const h = parseFloat(cellHInput.value);
+        const ox = parseFloat(offsetXInput.value);
+        const oy = parseFloat(offsetYInput.value);
+
+        ctx.strokeStyle = 'rgba(255, 0, 70, 0.65)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+
+        for (let x = ox; x <= canvas.width; x += w) {
+          ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height);
+        }
+        for (let y = oy; y <= canvas.height; y += h) {
+          ctx.moveTo(0, y); ctx.lineTo(canvas.width, y);
+        }
+        ctx.stroke();
+      } else if (mode === 'pixelart') {
+        renderPixelArt();
+      }
+    }
+
+    function renderPixelArt() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const w = parseFloat(cellWInput.value);
+      const h = parseFloat(cellHInput.value);
+      const ox = parseFloat(offsetXInput.value);
+      const oy = parseFloat(offsetYInput.value);
+
+      for (let r = 0; r < numRows; r++) {
+        for (let c = 0; c < numCols; c++) {
+          const cell = gridMatrix[r][c];
+          if (!cell || cell.erased) continue;
+          ctx.fillStyle = cell.assignedHex;
+          ctx.fillRect(ox + c * w, oy + r * h, Math.ceil(w), Math.ceil(h));
+        }
+      }
+    }
+
+    btnProcess.addEventListener('click', () => {
+      if (!img) return;
+
+      const w = parseFloat(cellWInput.value);
+      const h = parseFloat(cellHInput.value);
+      const ox = parseFloat(offsetXInput.value);
+      const oy = parseFloat(offsetYInput.value);
+      const tolerance = parseFloat(colorToleranceInput.value);
+
+      numCols = Math.floor((canvas.width - ox) / w);
+      numRows = Math.floor((canvas.height - oy) / h);
+
+      // Extract raw image pixels
+      ctx.drawImage(img, 0, 0);
+      const rawData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+      gridMatrix = [];
+      clusters = [];
+      let clusterCounter = 0;
+
+      for (let r = 0; r < numRows; r++) {
+        gridMatrix[r] = [];
+        for (let c = 0; c < numCols; c++) {
+          // Inner 60% sample region to skip borders
+          const startX = Math.floor(ox + c * w + w * 0.2);
+          const endX = Math.floor(ox + (c + 1) * w - w * 0.2);
+          const startY = Math.floor(oy + r * h + h * 0.2);
+          const endY = Math.floor(oy + (r + 1) * h - h * 0.2);
+
+          const samples = [];
+          for (let py = startY; py < endY; py++) {
+            for (let px = startX; px < endX; px++) {
+              const idx = (py * canvas.width + px) * 4;
+              const red = rawData[idx];
+              const green = rawData[idx + 1];
+              const blue = rawData[idx + 2];
+              const brightness = 0.299 * red + 0.587 * green + 0.114 * blue;
+              samples.push({ r: red, g: green, b: blue, br: brightness });
+            }
+          }
+
+          if (samples.length === 0) {
+            gridMatrix[r][c] = { erased: true };
+            continue;
+          }
+
+          // Discard darkest 35% pixels to drop black symbol artifacts
+          samples.sort((a, b) => b.br - a.br);
+          const cleanSlice = samples.slice(0, Math.max(1, Math.floor(samples.length * 0.65)));
+          const avg = cleanSlice.reduce(
+            (acc, s) => ({ r: acc.r + s.r, g: acc.g + s.g, b: acc.b + s.b }),
+            { r: 0, g: 0, b: 0 }
+          );
+          avg.r = Math.round(avg.r / cleanSlice.length);
+          avg.g = Math.round(avg.g / cleanSlice.length);
+          avg.b = Math.round(avg.b / cleanSlice.length);
+
+          // Cluster matching
+          let matched = null;
+          for (let cl of clusters) {
+            const dist = Math.hypot(avg.r - cl.avgRgb.r, avg.g - cl.avgRgb.g, avg.b - cl.avgRgb.b);
+            if (dist < tolerance) {
+              matched = cl;
+              break;
+            }
+          }
+
+          if (!matched) {
+            clusterCounter++;
+            const hex = rgbToHex(avg.r, avg.g, avg.b);
+            matched = { id: clusterCounter, count: 0, avgRgb: avg, currentHex: hex };
+            clusters.push(matched);
+          }
+
+          matched.count++;
+          gridMatrix[r][c] = {
+            clusterId: matched.id,
+            assignedHex: matched.currentHex,
+            erased: false
+          };
+        }
+      }
+
+      clusters.sort((a, b) => b.count - a.count);
+      populatePaletteUI();
+
+      mode = 'pixelart';
+      toolsPanel.style.display = 'block';
+      palettePanel.style.display = 'block';
+      render();
+    });
+
+    function populatePaletteUI() {
+      paletteList.innerHTML = '';
+      clusters.forEach((cl) => {
+        const item = document.createElement('div');
+        item.className = 'cluster-item';
+
+        const info = document.createElement('div');
+        info.className = 'cluster-info';
+
+        const swatch = document.createElement('div');
+        swatch.className = 'color-preview';
+        swatch.style.backgroundColor = cl.currentHex;
+
+        const label = document.createElement('span');
+        label.innerText = `${cl.count} cells`;
+
+        info.appendChild(swatch);
+        info.appendChild(label);
+
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.value = cl.currentHex;
+        colorInput.addEventListener('input', (e) => {
+          cl.currentHex = e.target.value;
+          swatch.style.backgroundColor = cl.currentHex;
+          // Propagate change to matrix
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) {
+              if (gridMatrix[r][c]?.clusterId === cl.id) {
+                gridMatrix[r][c].assignedHex = cl.currentHex;
+              }
+            }
+          }
+          renderPixelArt();
+        });
+
+        item.appendChild(info);
+        item.appendChild(colorInput);
+        paletteList.appendChild(item);
+      });
+    }
+
+    // --- Eraser tool handlers ---
+    btnEraser.addEventListener('click', () => {
+      isEraserActive = !isEraserActive;
+      btnEraser.classList.toggle('active', isEraserActive);
+      btnEraser.innerText = isEraserActive ? 'Eraser Active (Click to Stop)' : 'Eraser Tool (Click/Drag)';
+    });
+
+    function eraseAt(evt) {
+      if (!isEraserActive || mode !== 'pixelart') return;
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+
+      const px = (evt.clientX - rect.left) * scaleX;
+      const py = (evt.clientY - rect.top) * scaleY;
+
+      const w = parseFloat(cellWInput.value);
+      const h = parseFloat(cellHInput.value);
+      const ox = parseFloat(offsetXInput.value);
+      const oy = parseFloat(offsetYInput.value);
+
+      const c = Math.floor((px - ox) / w);
+      const r = Math.floor((py - oy) / h);
+
+      if (r >= 0 && r < numRows && c >= 0 && c < numCols && gridMatrix[r][c]) {
+        gridMatrix[r][c].erased = true;
+        renderPixelArt();
+      }
+    }
+
+    canvas.addEventListener('mousedown', (e) => { isMouseDown = true; eraseAt(e); });
+    window.addEventListener('mouseup', () => { isMouseDown = false; });
+    canvas.addEventListener('mousemove', (e) => { if (isMouseDown) eraseAt(e); });
+
+    // --- Export as high-res PNG ---
+    btnExport.addEventListener('click', () => {
+      if (!gridMatrix.length) return;
+      renderPixelArt();
+      const link = document.createElement('a');
+      link.download = 'cross_stitch_pixelart.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    function rgbToHex(r, g, b) {
+      return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+  </script>
+</body>
+</html>

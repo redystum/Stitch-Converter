@@ -25,10 +25,10 @@ Traditional scanned cross-stitch patterns suffer from scan rotation, distorted g
 
 | Challenge in Scanned Charts | How StitchGrid Studio Solves It |
 | :--- | :--- |
-| **Perspective & Skewed Grid** | Interactive **2-Point Calibration** with a $5\times$ zoom reticle loupe snaps origin and cell size instantly. |
+| **Unknown Grid Size & Position** | Interactive **2-Point Calibration** with a $5\times$ zoom reticle loupe snaps origin and cell size instantly. |
 | **Grid Lines & Paper Bleed** | **Trimmed-Mean Sampling** extracts colors only from the inner region of each cell (e.g. middle 60%). |
 | **Black Printed Chart Symbols** | **Luminosity Filtering** automatically discards the darkest pixels to preserve true thread color. |
-| **Scan Color Variations** | **Euclidean $\Delta E$ Clustering** groups thousands of micro-variations into discrete thread shades. |
+| **Scan Color Variations** | **Euclidean RGB Clustering** groups thousands of micro-variations into discrete thread shades. |
 | **Manual Touch-ups** | Built-in **Brush, Eraser, Auto-Background Detection**, and **Palette Remapper**. |
 
 ---
@@ -88,6 +88,9 @@ Traditional scanned cross-stitch patterns suffer from scan rotation, distorted g
 | **Viewport** | <kbd>Space</kbd> + Drag | Pan across large high-res scans |
 | **Zoom** | <kbd>Mouse Wheel</kbd> | Zoom in / Zoom out centered on cursor position |
 | **Clipboard** | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Paste image directly from system clipboard |
+| **Zoom** | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> | Zoom in / Zoom out / Fit to screen |
+| **Edit** | <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> | Undo / Redo palette and paint edits |
+| **Calibration** | <kbd>Esc</kbd> | Cancel calibration |
 | **View Mode** | <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | Switch: Alignment Grid / Pixel Art / Compare |
 | **Help** | <kbd>?</kbd> | Toggle shortcuts dialog |
 
@@ -125,6 +128,12 @@ Traditional scanned cross-stitch patterns suffer from scan rotation, distorted g
    ```
 
 *(To run on a custom port: `PORT=8080 bun server.js`)*
+
+### Run the Tests
+
+```bash
+bun test
+```
 
 ---
 

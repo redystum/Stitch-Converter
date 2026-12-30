@@ -304,6 +304,13 @@ html, body {
   color: #34d399;
   border-color: rgba(16, 185, 129, 0.3);
 }
+.stale-notice {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #fbbf24;
+}
+
 .status-pill.waiting {
   background: rgba(245, 158, 11, 0.15);
   color: #fbbf24;
@@ -791,6 +798,8 @@ input[type="range"]::-webkit-slider-thumb:hover {
 /* Palette Tools */
 .palette-tools {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
@@ -1006,14 +1015,9 @@ input[type="range"]::-webkit-slider-thumb:hover {
   position: relative;
   overflow: hidden;
   cursor: crosshair;
+  touch-action: none;
 }
 
-.canvas-scroll-wrapper.panning {
-  cursor: grab;
-}
-.canvas-scroll-wrapper.is-panning {
-  cursor: grabbing;
-}
 
 #mainCanvas {
   position: absolute;
@@ -1071,6 +1075,10 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .hud-btn.active {
   background: var(--accent-primary-light);
   color: #c7d2fe;
+}
+.hud-btn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
 }
 
 .zoom-display {
@@ -1357,7 +1365,6 @@ kbd {
   align-items: center;
   gap: 8px;
   animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: auto;
 }
 
 .toast.success {
